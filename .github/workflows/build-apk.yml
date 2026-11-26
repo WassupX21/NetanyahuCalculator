@@ -20,6 +20,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,26 +33,25 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Create Android project and package offline calculator files
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Create Android project
         shell: bash
         run: |
           set -euo pipefail
-          required=(index.html manifest.json sw.js bg.jpg joker.jpg fart.mp3 icon-192.png icon-512.png)
-          for file in "${required[@]}"; do
-            if [[ ! -f "$file" ]]; then
-              echo "Required calculator file is missing: $file"
-              exit 1
-            fi
-          done
 
           mkdir -p app/src/main/assets/www
-          cp "${required[@]}" app/src/main/assets/www/
+
+          cp index.html manifest.json sw.js bg.jpg joker.jpg fart.mp3 icon-192.png icon-512.png app/src/main/assets/www/
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -79,17 +79,19 @@ jobs:
           EOF
 
           cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
           android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
           EOF
 
           cat > app/build.gradle <<'EOF'
           plugins {
               id 'com.android.application'
           }
+
           android {
               namespace 'com.example.offlinecalculator'
               compileSdk 35
+
               defaultConfig {
                   applicationId 'com.example.offlinecalculator'
                   minSdk 23
@@ -98,6 +100,7 @@ jobs:
                   versionName '1.0'
               }
           }
+
           dependencies {
               implementation 'androidx.webkit:webkit:1.12.1'
           }
@@ -111,16 +114,18 @@ jobs:
                   android:allowBackup="false"
                   android:label="Калькулятор"
                   android:supportsRtl="true"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
-                  android:usesCleartextTraffic="false">
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
                       android:screenOrientation="portrait">
+
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
+
                   </activity>
               </application>
           </manifest>
@@ -132,8 +137,10 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.graphics.Color;
-          import android.webkit.WebSettings;
           import android.webkit.WebView;
+          import android.webkit.WebSettings;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
           import androidx.webkit.WebViewAssetLoader;
           import androidx.webkit.WebViewClientCompat;
 
@@ -143,6 +150,7 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+
                   webView = new WebView(this);
                   webView.setBackgroundColor(Color.BLACK);
 
@@ -151,22 +159,25 @@ jobs:
                   settings.setDomStorageEnabled(true);
                   settings.setAllowFileAccess(false);
                   settings.setAllowContentAccess(false);
-                  settings.setMediaPlaybackRequiresUserGesture(true);
 
-                  WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
-                      .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                      .build();
+                  WebViewAssetLoader loader =
+                      new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/",
+                              new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
 
                   webView.setWebViewClient(new WebViewClientCompat() {
                       @Override
-                      public android.webkit.WebResourceResponse shouldInterceptRequest(
-                              WebView view, android.webkit.WebResourceRequest request) {
-                          return assetLoader.shouldInterceptRequest(request.getUrl());
+                      public WebResourceResponse shouldInterceptRequest(
+                              WebView view, WebResourceRequest request) {
+                          return loader.shouldInterceptRequest(request.getUrl());
                       }
                   });
 
                   setContentView(webView);
-                  webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html");
+                  webView.loadUrl(
+                      "https://appassets.androidplatform.net/assets/www/index.html"
+                  );
               }
 
               @Override
@@ -192,7 +203,7 @@ jobs:
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.9
 
-      - name: Build debug APK
+      - name: Build APK
         run: ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
